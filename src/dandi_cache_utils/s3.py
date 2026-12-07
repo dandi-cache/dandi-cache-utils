@@ -4,7 +4,7 @@ Or the bucket of whichever archive the cache's `cache.toml` names, such as EMBER
 `REGION` and `PUBLIC_BASE_URL` follow it, and every helper here reads from it.
 
 The bucket is content-addressed, so a cache that already holds a content ID can reach the bytes
-without going through the DANDI API at all -- which is both faster and immune to the API's
+without going through the archive's API at all -- which is both faster and immune to the API's
 rate limits and outages.
 
 The lessons encoded here were paid for in production debugging:

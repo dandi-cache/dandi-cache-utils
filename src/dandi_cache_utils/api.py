@@ -1,4 +1,4 @@
-"""Resolving assets through the DANDI REST API.
+"""Resolving assets through the REST API of the cache's archive, DANDI's or EMBER's.
 
 Three caches independently reimplemented the same three-line resolution, so it lives here once.
 The client is always tokenless: a cache publishes its results publicly, so it must only ever see

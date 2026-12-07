@@ -143,7 +143,7 @@ class ErrorLog:
 class StagedErrorLog:
     """Routes each failure to the error log for the processing stage it happened in.
 
-    Caches that stream remote files fail in a handful of distinct ways -- the DANDI API is down,
+    Caches that stream remote files fail in a handful of distinct ways -- the archive's API is down,
     the file will not open, the analysis itself raised -- and separating those logs is what makes a
     week of failures triageable. Anything raised outside a labelled stage lands in the catch-all.
 
