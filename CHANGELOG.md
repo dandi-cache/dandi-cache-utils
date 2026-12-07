@@ -148,6 +148,10 @@
   Its `url` was `.`, which git resolves but GitHub cannot, so GitHub showed `workspace @ <commit>` as plain text.
   It is now `../<name>.git`, which both resolve to the same repository, and every cache's next run rewrites it. ([#34](https://github.com/dandi-cache/dandi-cache-utils/pull/34))
 
+### 📝 Documentation
+
+- The `api` and `s3` modules and `StagedErrorLog` describe the archive's API rather than the DANDI API, since they serve an EMBER cache the same way ([#50](https://github.com/dandi-cache/dandi-cache-utils/pull/50)).
+
 ### 🏠 Internal
 
 - A new base image now asks the caches of every archive to rebuild on it, `ember-cache`'s as well as `dandi-cache`'s, so an EMBER cache no longer stays on the base it was last built on until someone rebuilds it by hand. An organization the token cannot list still fails the run, after the others have been asked.
