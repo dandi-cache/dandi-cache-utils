@@ -51,6 +51,7 @@ __all__ = [
     "object_exists",
     "parse_timestamp",
     "zarr_key",
+    "zarr_url",
 ]
 
 DANDISETS_PREFIX = "dandisets/"
@@ -126,6 +127,14 @@ def blob_url(content_id: str, /) -> str:
 def zarr_key(content_id: str, /) -> str:
     """The bucket key prefix of a Zarr asset's store."""
     return f"zarr/{content_id}"
+
+
+def zarr_url(content_id: str, /) -> str:
+    """The public HTTPS URL of a Zarr asset's store, for streaming readers.
+
+    The trailing slash is what makes it the store's root rather than an object of that name.
+    """
+    return f"{_archive.current().public_base_url}/{zarr_key(content_id)}/"
 
 
 def dandiset_metadata(client, dandiset_id: str, /, *, version: str = "draft") -> dict | None:
