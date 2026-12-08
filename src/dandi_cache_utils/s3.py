@@ -4,7 +4,7 @@ Or the bucket of whichever archive the cache's `cache.toml` names, such as EMBER
 `REGION` and `PUBLIC_BASE_URL` follow it, and every helper here reads from it.
 
 The bucket is content-addressed, so a cache that already holds a content ID can reach the bytes
-without going through the DANDI API at all -- which is both faster and immune to the API's
+without going through the archive's API at all -- which is both faster and immune to the API's
 rate limits and outages.
 
 The lessons encoded here were paid for in production debugging:
@@ -51,6 +51,7 @@ __all__ = [
     "object_exists",
     "parse_timestamp",
     "zarr_key",
+    "zarr_url",
 ]
 
 DANDISETS_PREFIX = "dandisets/"
@@ -126,6 +127,14 @@ def blob_url(content_id: str, /) -> str:
 def zarr_key(content_id: str, /) -> str:
     """The bucket key prefix of a Zarr asset's store."""
     return f"zarr/{content_id}"
+
+
+def zarr_url(content_id: str, /) -> str:
+    """The public HTTPS URL of a Zarr asset's store, for streaming readers.
+
+    The trailing slash is what makes it the store's root rather than an object of that name.
+    """
+    return f"{_archive.current().public_base_url}/{zarr_key(content_id)}/"
 
 
 def dandiset_metadata(client, dandiset_id: str, /, *, version: str = "draft") -> dict | None:
