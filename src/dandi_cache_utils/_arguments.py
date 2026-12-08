@@ -22,6 +22,7 @@ import typing
 from ._config import DEFAULT_OPERATION, CacheConfig, load_config
 from ._dataset import CacheDataset
 from ._logs import logger
+from ._runner import own_the_process
 
 BASE_DIRECTORY_HELP = (
     "The directory containing the `sourcedata`, `derivatives` and `logs` directories. Set to the "
@@ -108,6 +109,7 @@ def open_dataset(
         operation=operation,
     )
     log_file_path = dataset.start_logging(operation=operation)
+    own_the_process()
     logger.info("Logging to %s.", log_file_path)
     logger.info(
         "%s %s (base directory %s%s).",

@@ -255,6 +255,7 @@ The call's own exception is raised as it was, and a child that dies without answ
 The result crosses back by pickling, so it should be plain data.
 
 Without it, an item that never finishes is still bounded by the batch's `time_limit_minutes` (240 by default): items run in daemon threads, so one still running when the limit passes is abandoned, unrecorded, and the batch writes what it has.
+If the abandoned item is still running when the cache's `main` returns, the process ends at once rather than finalizing the interpreter, which could wait forever on a lock the item holds.
 That saves the run, but the whole batch waits on the stuck item until then, so a cache that reads files remotely should still give each item a timeout of its own with `run_isolated`.
 
 ### Bounding a batch's memory

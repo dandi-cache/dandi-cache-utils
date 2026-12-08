@@ -8,7 +8,11 @@ differences that caused real bugs.
 import dataclasses
 import json
 import math
+import os
 import pathlib
+import subprocess
+import sys
+import textwrap
 import threading
 import time
 
@@ -867,6 +871,123 @@ def test_an_abandoned_item_is_named_in_the_log(dataset, caplog):
 
     assert "abandons it" in caplog.text
     assert "stuck" in caplog.text
+
+
+#: A cache entry point whose second item stalls inside an `h5py` read for ten minutes, far past its
+#: time limit. The read holds the lock `h5py` takes around every call into HDF5, as a stalled remote
+#: read does.
+_STALLED_HDF5_CACHE = textwrap.dedent("""
+    import io
+    import time
+
+    import h5py
+    import numpy
+
+    import dandi_cache_utils as dandi_cache
+
+    buffer = io.BytesIO()
+    with h5py.File(buffer, "w") as h5py_file:
+        for index in range(100):
+            h5py_file.create_dataset(f"group_{index}/data", data=numpy.arange(10))
+    content = buffer.getvalue()
+
+
+    class StallingFile(io.RawIOBase):
+        def __init__(self):
+            self.position = 0
+            self.stalled = False
+
+        def readable(self):
+            return True
+
+        def seekable(self):
+            return True
+
+        def seek(self, offset, whence=io.SEEK_SET):
+            base = {io.SEEK_SET: 0, io.SEEK_CUR: self.position, io.SEEK_END: len(content)}[whence]
+            self.position = base + offset
+            return self.position
+
+        def readinto(self, buffer):
+            if self.stalled:
+                time.sleep(600)
+            data = content[self.position : self.position + len(buffer)]
+            buffer[: len(data)] = data
+            self.position += len(data)
+            return len(data)
+
+
+    def process(item):
+        if item == "stalls":
+            remote_file = StallingFile()
+            h5py_file = h5py.File(remote_file, "r")
+            remote_file.stalled = True
+            h5py_file.visititems(lambda name, node: None)
+        return item
+
+
+    dataset, arguments = dandi_cache.open_dataset()
+    dandi_cache.run_incremental_update(
+        dataset, candidates=["finishes", "stalls"], process=process, time_limit_minutes=0.02
+    )
+    """)
+
+
+@pytest.mark.ai_generated
+def test_a_cache_that_abandons_an_item_inside_an_hdf5_read_still_exits(tmp_path):
+    """The process ends once the batch is written, though the abandoned read holds `h5py`'s lock.
+
+    Finalizing the interpreter frees `h5py`'s objects, which takes that lock, so a batch of
+    `valid-nwb-file-to-chunk-stats` that abandoned a 24 GB file wrote its records and then never
+    exited, until the job's limit killed it and nothing was published.
+    """
+    pytest.importorskip("h5py")
+    (tmp_path / "cache.toml").write_text('[cache]\nname = "my-cache"\n')
+    (tmp_path / "code").mkdir()
+    (tmp_path / "code" / "update.py").write_text(_STALLED_HDF5_CACHE)
+    environment = {key: value for key, value in os.environ.items() if key != "DANDI_CACHE_CONFIG"}
+
+    start = time.monotonic()
+    completed = subprocess.run(
+        [sys.executable, str(tmp_path / "code" / "update.py"), "--base-directory", str(tmp_path)],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+    assert time.monotonic() - start < 60
+    output = completed.stdout + completed.stderr
+    assert completed.returncode == 0, output
+    assert "abandons it" in output
+    assert "Batch summary: considered=2 new=1" in output
+    cache_config = dandi_cache.parse_config({"cache": {"name": "my-cache"}}, directory=tmp_path)
+    assert CacheDataset(config=cache_config, base_directory=tmp_path).read_output_lookup() == {"finishes": "finishes"}
+
+
+@pytest.mark.ai_generated
+def test_a_library_caller_that_abandons_an_item_keeps_its_own_exit_status(tmp_path):
+    """Outside a cache's entry point, the batch leaves the exit to the caller, a test suite say."""
+    script = textwrap.dedent(f"""
+        import pathlib
+        import threading
+
+        import dandi_cache_utils as dandi_cache
+
+        directory = pathlib.Path({str(tmp_path)!r})
+        config = dandi_cache.parse_config({{"cache": {{"name": "my-cache"}}}}, directory=directory)
+        dataset = dandi_cache.CacheDataset(config=config, base_directory=directory)
+        never = threading.Event()
+        dandi_cache.run_incremental_update(
+            dataset, candidates=["stuck"], process=lambda item: never.wait(), time_limit_minutes=0
+        )
+        raise SystemExit(3)
+        """)
+
+    completed = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=60)
+
+    assert completed.returncode == 3, completed.stderr
 
 
 @pytest.mark.ai_generated

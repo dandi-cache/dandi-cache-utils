@@ -133,6 +133,7 @@
 
 ### 🐛 Bug Fix
 
+- A cache whose batch abandons an item at the time limit now exits once the batch is written, rather than hanging until the job is killed. Finalizing the interpreter needed `h5py`'s global lock, which the abandoned read held, so `valid-nwb-file-to-chunk-stats` and `valid-nwb-file-to-number-of-datasets` wrote their records, never exited, and published nothing. In a cache's entry point (`open_dataset`), the process now ends without finalizing if an abandoned item is still running.
 - `RETRY` now reaches every item it retries, not only the first ones. Each run starts the retries at a different place in their sorted order, wrapping around, while the items never tried still come first and in order.
   The retries were sorted and started from the beginning every run, so a run that its time limit stopped partway through them retried the same items every time and never the rest. `valid-nwb-file-to-array-sizes` holds 393 files that timed out: each four-hour run got through the same 88, all of which timed out again, and the other 305 were never tried a second time.
 - `run_incremental_update` given `recorded` now writes that whole mapping, not only the batch's results: what the caller added to it, changed in it or dropped from it before handing it over is recorded by the first write, appending what differs and rewriting the output only when an entry was dropped. Later checkpoints append as before.
