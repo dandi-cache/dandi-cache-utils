@@ -133,6 +133,7 @@
 
 ### 🐛 Bug Fix
 
+- The `archive` extra requires `dandi>=0.85.0`, the archive's `cli-minimal-version`. Below it, `DandiAPIClient` raises `CliVersionTooOldError` before making a request, so every `api` call failed: `content-id-to-usage-dandiset-path`'s update stopped on its first lookup on the base image built with `dandi` 0.84.0 ([content-id-to-usage-dandiset-path run](https://github.com/dandi-cache/content-id-to-usage-dandiset-path/actions/runs/48296320423), [#52](https://github.com/dandi-cache/dandi-cache-utils/pull/52)).
 - `AssetResolver` now finds a path in every version of a Dandiset, not only the one `dandi` picks when no version is given, which is the most recent published version.
   It tries that version first, so every path that resolved before resolves the same, then the draft, then the other published versions, newest first.
   The caches carry a path from whichever version's manifest held it and no version, so a path only the draft held, or one a newer release dropped, raised `NotFoundError` every time: `content-id-to-valid-nwb-file` recorded some 5,400 files as failing without opening them, across 45 Dandiset versions ([content-id-to-valid-nwb-file#25](https://github.com/dandi-cache/content-id-to-valid-nwb-file/pull/25)).
