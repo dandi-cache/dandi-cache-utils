@@ -26,12 +26,16 @@ Three failure policies are supported explicitly, because choosing the wrong one 
   publish a permanent failure beside a transient one.
 """
 
+import atexit
 import dataclasses
 import inspect
 import itertools
+import logging
 import math
+import os
 import pathlib
 import queue
+import sys
 import threading
 import time
 import typing
@@ -213,6 +217,8 @@ def run_incremental_update(
     running when the limit passes is abandoned, unrecorded, rather than holding the batch until the
     job is killed. A read of `valid-nwb-file-to-number-of-groups` hung for five hours inside one
     item, where a check between items never got the chance to run.
+    An abandoned item can still keep the process from exiting, though, so in a cache's entry point
+    the process ends without finalizing the interpreter if one is still running; see `own_the_process`.
 
     Returns the full `{item: value}` mapping and a `BatchResult` describing the batch.
     """
@@ -353,6 +359,10 @@ def run_incremental_update(
                 break
     except _Overdue as overdue:
         result.stopped_for_time = True
+        if _owns_the_process:
+            # Registered now rather than up front, so that it runs before the exit handlers that were
+            # registered since, one of which could wait on the abandoned item too.
+            atexit.register(_exit_past_abandoned_items, overdue.threads)
         logger.warning(
             "The batch has run for its %.0f-minute limit while %s still running, so it abandons %s and "
             "writes what it has, rather than being killed with the job and losing it: %s.",
@@ -403,11 +413,52 @@ _OVERDUE_GRACE_SECONDS = 1.0
 
 
 class _Overdue(Exception):
-    """The batch's time limit passed while these items were still running."""
+    """The batch's time limit passed while these items were still running, in these threads."""
 
-    def __init__(self, items: list) -> None:
+    def __init__(self, items: list, threads: list[threading.Thread]) -> None:
         super().__init__(items)
         self.items = items
+        self.threads = threads
+
+
+#: Whether this process is a cache's entry point, which `own_the_process` says.
+_owns_the_process = False
+
+
+def own_the_process() -> None:
+    """Let a batch that abandons an item end this process at exit, if the item is still running then.
+
+    A daemon thread is not waited for at exit, but the interpreter still finalizes, and that can need
+    a lock the abandoned item holds. `h5py` takes one global lock around every call into HDF5, a
+    read included, and finalizing frees `h5py`'s own objects, each of which takes that lock too. The
+    abandoned thread can never release it, as it can no longer run once finalizing starts. So the
+    process never exits.
+    A batch of `valid-nwb-file-to-chunk-stats` abandoned a 24 GB file at its time limit, wrote and
+    logged its 245 new records, and then sat for 86 minutes until the job's limit killed it, with
+    nothing published.
+
+    Only a cache's entry point may end the process like this, and `open_dataset` calls this for it. A
+    library caller, a test suite say, decides its own exit status, which an exit handler cannot see.
+    """
+    global _owns_the_process
+    _owns_the_process = True
+
+
+def _exit_past_abandoned_items(threads: list[threading.Thread], /) -> None:
+    """Exit now, without finalizing, if any of `threads` is still running.
+
+    The batch has already written and logged what it has, so all that is left is to flush the logs.
+    The status is 1 if an uncaught exception is ending the process, as it would be otherwise, and 0
+    if not. A `SystemExit` with another status cannot be told apart from a normal exit here, and no
+    cache raises one.
+    """
+    if not any(thread.is_alive() for thread in threads):
+        return
+    uncaught = getattr(sys, "last_exc", None) or getattr(sys, "last_value", None)
+    logging.shutdown()
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(1 if uncaught is not None else 0)
 
 
 def _in_daemon_threads(
@@ -422,14 +473,16 @@ def _in_daemon_threads(
 
     Daemon threads rather than a thread pool, because a pool's threads are joined when the interpreter
     exits, so one stuck in a read that never returns would keep the process alive until the job is
-    killed. Raises `_Overdue` once `deadline` (a `time.monotonic()` value) passes while waiting, naming
-    the items still running.
+    killed. A daemon thread can still hold a lock that finalizing needs, which `own_the_process`
+    covers. Raises `_Overdue` once `deadline` (a `time.monotonic()` value) passes while waiting, naming
+    the items still running and their threads.
 
     The next item starts only once the caller has finished with the last result, so with one worker the
     items run strictly one after another, and recording a result never overlaps with processing the next.
     """
     results: queue.Queue = queue.Queue()
     running: dict = {}
+    threads: dict = {}
     remaining = enumerate(batch)
 
     def run(key: int, item: typing.Any) -> None:
@@ -441,7 +494,8 @@ def _in_daemon_threads(
     def start_next() -> None:
         for key, item in remaining:
             running[key] = item
-            threading.Thread(target=run, args=(key, item), daemon=True).start()
+            threads[key] = threading.Thread(target=run, args=(key, item), daemon=True)
+            threads[key].start()
             return
 
     for _ in range(workers):
@@ -452,8 +506,9 @@ def _in_daemon_threads(
         try:
             key, outcome, exception = results.get(timeout=timeout)
         except queue.Empty:
-            raise _Overdue(list(running.values())) from None
+            raise _Overdue(list(running.values()), [threads[key] for key in running]) from None
         del running[key]
+        del threads[key]
         if exception is not None:
             raise exception
         yield outcome
