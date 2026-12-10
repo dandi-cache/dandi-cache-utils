@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "dandi-cache-utils"
-version = "0.3.17"
+version = "0.3.19"
 description = "The shared operations, orchestration, and CI used by every DANDI Cache."
 readme = "README.md"
 # The container runs 3.13, but the config module is also imported by the CI runner's system
@@ -23,7 +23,8 @@ dependencies = ["rich-click"]
 # Fetching inputs straight from the public DANDI S3 bucket (the first-in-chain caches).
 s3 = ["boto3"]
 # Resolving assets through the DANDI API.
-archive = ["dandi"]
+# The floor is the archive's `cli-minimal-version`: below it, `DandiAPIClient` refuses to start.
+archive = ["dandi>=0.85.0"]
 # Streaming remote NWB files (HDF5 and Zarr) and walking their internal structure.
 # `zarr<3`: the hierarchy walk uses `group.groups()` / `group.arrays()`, which zarr 3 reworked.
 nwb = ["h5py", "hdmf-zarr", "nwbinspector", "pynwb", "remfile", "s3fs", "zarr<3"]
