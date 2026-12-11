@@ -33,6 +33,13 @@ class Archive:
     same way, so a cache of it is a DANDI cache pointed somewhere else. What differs is collected
     here, once, and a cache names its archive with `cache.archive`; one that names none describes
     DANDI.
+
+    EMBER's sandbox is a third archive of the same kind, and an exception. A cache describes
+    production from its first run, as every other cache does. The sandbox is only for one whose
+    output is unusually delicate or consequential, such as one that feeds another team's
+    dashboard, and that is worth trying against test data first. Its caches live in
+    `ember-cache` too, so such a cache moves to production by that one key, with the same
+    repository and image.
     """
 
     name: str
@@ -64,6 +71,13 @@ ARCHIVES = {
             bucket="ember-open-data",
             region="us-east-1",
             api_url="https://api-dandi.emberarchive.org/api",
+        ),
+        Archive(
+            name="ember-sandbox",
+            organization="ember-cache",
+            bucket="ember-public-data-sandbox",
+            region="us-east-1",
+            api_url="https://api-dandi.sandbox.emberarchive.org/api",
         ),
     )
 }

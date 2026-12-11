@@ -7,10 +7,13 @@ its copy.
 """
 
 import json
+import sys
+import types
 
 import pytest
 
-from dandi_cache_utils import s3
+import dandi_cache_utils as dandi_cache
+from dandi_cache_utils import api, s3
 
 #: `botocore.exceptions` rather than `botocore`: the error type lives in the submodule, and
 #: importing the package alone does not bring it in.
@@ -215,3 +218,32 @@ def test_the_api_client_follows_the_selected_archive(ember, monkeypatch):
     monkeypatch.setitem(sys.modules, "dandi.dandiapi", dandiapi)
 
     assert api.client().api_url == "https://api-dandi.emberarchive.org/api"
+
+
+@pytest.mark.ai_generated
+def test_opening_a_sandbox_cache_reads_the_sandbox(tmp_path, monkeypatch):
+    """EMBER's sandbox has a bucket and an API of its own, and opening a cache that names it selects both."""
+
+    class FakeClient:
+        def __init__(self, *, api_url):
+            self.api_url = api_url
+
+    dandiapi = types.SimpleNamespace(DandiAPIClient=FakeClient)
+    monkeypatch.setitem(sys.modules, "dandi", types.SimpleNamespace(dandiapi=dandiapi))
+    monkeypatch.setitem(sys.modules, "dandi.dandiapi", dandiapi)
+
+    def open_cache(archive: str, /) -> None:
+        directory = tmp_path / archive
+        directory.mkdir()
+        (directory / "cache.toml").write_text(f'[cache]\nname = "my-cache"\narchive = "{archive}"\n')
+        dandi_cache.CacheDataset.open(directory, config=dandi_cache.read_config(directory / "cache.toml"))
+
+    try:
+        open_cache("ember-sandbox")
+        assert s3.BUCKET == "ember-public-data-sandbox"
+        assert s3.REGION == "us-east-1"
+        assert s3.blob_url("1fe3a03c") == "https://ember-public-data-sandbox.s3.amazonaws.com/blobs/1fe/3a0/1fe3a03c"
+        assert api.client().api_url == "https://api-dandi.sandbox.emberarchive.org/api"
+    finally:
+        open_cache("dandi")
+    assert s3.BUCKET == "dandiarchive"

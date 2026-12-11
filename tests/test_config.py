@@ -27,16 +27,20 @@ def test_defaults_are_derived_from_the_cache_name(tmp_path):
 
 
 @pytest.mark.ai_generated
-def test_an_ember_cache_lives_in_the_ember_organization(tmp_path):
-    """The archive decides where the cache, its image and every cache it reads are found."""
+@pytest.mark.parametrize("archive", ["ember", "ember-sandbox"])
+def test_an_ember_cache_lives_in_the_ember_organization(tmp_path, archive):
+    """The archive decides where the cache, its image and every cache it reads are found.
+
+    The sandbox shares production's organization, so a cache moves between the two by one key.
+    """
     file_path = write_config(
         tmp_path,
-        '[cache]\nname = "my-cache"\narchive = "ember"\n\n[[inputs]]\nname = "content-id-to-dandiset-paths"\n',
+        f'[cache]\nname = "my-cache"\narchive = "{archive}"\n\n[[inputs]]\nname = "content-id-to-dandiset-paths"\n',
     )
 
     parsed = dandi_cache.read_config(file_path)
 
-    assert parsed.archive == "ember"
+    assert parsed.archive == archive
     assert parsed.image == "ghcr.io/ember-cache/my-cache"
     assert parsed.url == "https://github.com/ember-cache/my-cache.git"
     assert parsed.only_input.url == "https://github.com/ember-cache/content-id-to-dandiset-paths.git"
