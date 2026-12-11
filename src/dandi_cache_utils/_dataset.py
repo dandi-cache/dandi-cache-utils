@@ -108,6 +108,9 @@ class CacheDataset:
 
         Inputs are required by default: an input subdataset that failed to check out would
         otherwise be read as empty, and the run would happily publish an empty cache over a good one.
+
+        An upstream kept as a store is read as `dist` publishes it, whatever the format: a line that
+        a later line for the same key replaced is not read, for `records` as for `lookup`.
         """
         input_cache: InputCache = self.config.only_input if name is None else self.config.input(name)
         if input_cache.stream:
@@ -401,24 +404,31 @@ def _iter_store_items(store: pathlib.Path, /) -> typing.Iterator[tuple[typing.An
 
 
 def _read_remote_store(store: "_remote.RemoteStore", /, *, format: str) -> dict | list | set:
-    """Read a streamed input in whichever of the three shapes its cache declares."""
+    """Read a streamed input in whichever of the three shapes its cache declares.
+
+    Records are the current lines only, in store order, as `_read_store` reads them.
+    """
     if format == "lookup":
         return dict(item for line in store.iter_latest_lines() for item in json.loads(line).items())
-    values = [json.loads(raw) for raw in store.iter_raw_lines()]
     if format == "records":
-        return values
+        # `iter_latest_lines` reads newest first; reversed, that is the order `dist` publishes them in.
+        return [json.loads(line) for line in reversed(list(store.iter_latest_lines()))]
     if format == "ids":
-        return set(values)
+        return {json.loads(raw) for raw in store.iter_raw_lines()}
     raise ValueError(f"Unknown input format {format!r}; expected one of: ids, lookup, records.")
 
 
 def _read_store(store: pathlib.Path, /, *, format: str) -> dict | list | set:
-    """Read a Zarr store in whichever of the three shapes its cache declares."""
+    """Read a Zarr store in whichever of the three shapes its cache declares.
+
+    Records are the store's current lines, the last line for each key, in order: what `dist` publishes
+    for it. A store only grows by appending, so a line a later one replaced is still in it, and a
+    downstream that read every line would carry an entry its upstream had already replaced.
+    """
     if format == "lookup":
         return dict(_iter_store_items(store))
-    values = [json.loads(line) for line in _zarr.iter_lines(store)]
     if format == "records":
-        return values
+        return [json.loads(line) for line in _zarr.iter_latest_lines(store)]
     if format == "ids":
-        return set(values)
+        return {json.loads(line) for line in _zarr.iter_lines(store)}
     raise ValueError(f"Unknown input format {format!r}; expected one of: ids, lookup, records.")

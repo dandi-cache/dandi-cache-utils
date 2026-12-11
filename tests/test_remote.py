@@ -177,6 +177,28 @@ def test_a_streamed_input_is_read_at_the_pinned_commit_with_nothing_on_disk(serv
 
 
 @pytest.mark.ai_generated
+def test_a_streamed_records_input_reads_only_the_latest_line_per_key_in_order(server, tmp_path):
+    base = tmp_path / "dataset"
+    base.mkdir()
+    git(base, "init", "-q")
+    git(base, "update-index", "--add", "--cacheinfo", f"160000,{COMMIT},sourcedata/up-stream")
+    git(base, "commit", "-q", "-m", "pin")
+    config = dandi_cache.parse_config(
+        {"cache": {"name": "my-cache"}, "inputs": [{"name": "up-stream", "stream": True, "format": "records"}]},
+        directory=base,
+    )
+    dataset = dandi_cache.CacheDataset(config=config, base_directory=base)
+    store = publish(server, lines_of(60))
+    _zarr.append_lines(store, [json.dumps({"id-0007": {"n": "new"}})], chunk_bytes=1_000)
+
+    records = dataset.read_input()
+
+    assert len(records) == 60
+    assert {"id-0007": {"n": 7}} not in records
+    assert records == [json.loads(line) for line in _zarr.iter_latest_lines(store)]
+
+
+@pytest.mark.ai_generated
 def test_a_streamed_input_without_a_pinned_commit_says_how_to_pin_one(tmp_path):
     base = tmp_path / "dataset"
     base.mkdir()
