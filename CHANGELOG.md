@@ -24,6 +24,7 @@
 ### 🚀 Enhancement
 
 - `archive = "ember-sandbox"` describes EMBER's sandbox, which holds test data: `s3` reads `ember-public-data-sandbox` and `api.client()` the sandbox's API.
+  It is an exception, not a step every cache takes: a cache describes production from the start, and only one whose output is unusually delicate or consequential is tried on the sandbox first.
   Its caches live in `ember-cache`, as an `"ember"` cache's do, so a cache started on the sandbox moves to production by changing that one key ([#53](https://github.com/dandi-cache/dandi-cache-utils/pull/53)).
 - `run_incremental_update` ends every batch with one line a workflow can parse: `Batch summary: considered=N new=N failed=N left=N stopped=none|time|memory`. `left` counts the items a time or memory limit stopped it from reaching, including an item abandoned at the time limit, and `BatchResult` gains `reached`, `left` and `stopped` to match.
   `dandi-cache-action` reads it to queue the next run as soon as one ends with work it never reached and something new recorded, rather than leaving the rest of a backlog to the next scheduled run ([dandi-cache-action#16](https://github.com/dandi-cache/dandi-cache-action/pull/16)).

@@ -34,9 +34,12 @@ class Archive:
     here, once, and a cache names its archive with `cache.archive`; one that names none describes
     DANDI.
 
-    EMBER's sandbox is a third archive of the same kind, for trying a cache against test data
-    before production. Its caches live in `ember-cache` too, so a cache moves between the two by
-    that one key, with the same repository and image.
+    EMBER's sandbox is a third archive of the same kind, and an exception. A cache describes
+    production from its first run, as every other cache does. The sandbox is only for one whose
+    output is unusually delicate or consequential, such as one that feeds another team's
+    dashboard, and that is worth trying against test data first. Its caches live in
+    `ember-cache` too, so such a cache moves to production by that one key, with the same
+    repository and image.
     """
 
     name: str
