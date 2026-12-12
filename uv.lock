@@ -691,7 +691,7 @@ wheels = [
 
 [[package]]
 name = "dandi-cache-utils"
-version = "0.3.19"
+version = "0.3.21"
 source = { editable = "." }
 dependencies = [
     { name = "rich-click" },

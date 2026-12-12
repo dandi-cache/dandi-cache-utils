@@ -282,6 +282,50 @@ def test_a_downstream_cache_reads_an_upstream_kept_as_a_store(tmp_path):
     assert dict(dataset.iter_input()) == {"a": 3, "b": 2}
 
 
+def records_input_dataset(tmp_path: pathlib.Path, /) -> tuple[CacheDataset, pathlib.Path]:
+    """A cache with one `records` input, and the store that input is kept as."""
+    config = dandi_cache.parse_config(
+        {"cache": {"name": "my-cache"}, "inputs": [{"name": "up-stream", "format": "records"}]}, directory=tmp_path
+    )
+    dataset = CacheDataset(config=config, base_directory=tmp_path)
+    return dataset, _zarr.store_path(dataset.input_file_path())
+
+
+@pytest.mark.ai_generated
+def test_a_records_input_kept_as_a_store_reads_only_the_latest_line_per_key(tmp_path):
+    dataset, store = records_input_dataset(tmp_path)
+    lines = [
+        '{"ca563ad5": {"000479": "Zenodo_compressed_groupSubject.nwb"}}',
+        '{"b": {"000001": "sub-b/sub-b.nwb"}}',
+        '{"ca563ad5": {"000479": "sub-group/sub-group.nwb"}}',
+    ]
+    _zarr.append_lines(store, lines, chunk_bytes=CHUNK)
+
+    records = dataset.read_input()
+
+    assert records == [{"b": {"000001": "sub-b/sub-b.nwb"}}, {"ca563ad5": {"000479": "sub-group/sub-group.nwb"}}]
+    # The same lines, in the same order, as `dist` publishes for that store.
+    assert records == [json.loads(line) for line in _zarr.iter_latest_lines(store)]
+
+
+@pytest.mark.ai_generated
+def test_a_records_input_renamed_away_from_nwb_is_not_filtered_in_as_nwb(tmp_path):
+    """`content-id-to-nwb-file` keeps the upstream records whose path names an NWB file."""
+    dataset, store = records_input_dataset(tmp_path)
+    _zarr.append_lines(
+        store,
+        ['{"k": {"000001": "sub-k/sub-k.nwb"}}', '{"other": {"000002": "a.nwb"}}', '{"k": {"000001": "k.txt"}}'],
+        chunk_bytes=CHUNK,
+    )
+
+    def names_an_nwb_file(record: dict, /) -> bool:
+        ((_content_id, usage_dandiset_path),) = record.items()
+        ((_dandiset_id, path),) = usage_dandiset_path.items()
+        return dandi_cache.nwb.is_nwb_path(path)
+
+    assert [record for record in dataset.read_input() if names_an_nwb_file(record)] == [{"other": {"000002": "a.nwb"}}]
+
+
 @pytest.mark.ai_generated
 @pytest.mark.parametrize("in_memory", [True, False])
 def test_an_incremental_update_appends_to_a_zarr_output(tmp_path, in_memory):
