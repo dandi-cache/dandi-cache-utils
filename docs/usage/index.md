@@ -47,7 +47,8 @@ GitHub refuses a push carrying any file over 100 MiB, and the pipeline pushes `d
   A record can be at most one chunk long.
 - **A run only appends.** Only the last chunk and any new ones change, so the history of `derivatives` grows by what was added.
   An entry replaced by a later run is a new line, and the last line for a key is the current one.
-  Once at least a fifth of the lines (and a thousand) are superseded, the end of `run_incremental_update` compacts the store, which rewrites it without them; `dataset.compact_output()` does so on demand.
+  Once at least a fifth of the lines (and a thousand) are superseded, the end of `run_incremental_update` or `run_full_rebuild` compacts the store, which rewrites it without them; `dataset.compact_output()` does so on demand.
+  That covers every output the run wrote, side outputs written in `on_write` included, and a cache that writes an output after the run returns calls `dataset.compact_written_outputs_if_superseded()` itself.
 - **Nothing in `code/update.py` is about it.** `read_output_lookup`, `iter_output`, `merge_output_lookup`, `write_output_lookup`, `write_output_records`, `read_output_ids` and `write_output_ids` read and write a store, with `iter_output` yielding the current entries only, and `run_incremental_update` appends each checkpoint's results whether or not it holds the cache in memory.
   `read_input` and `iter_input` read an upstream's store, or the file or split files an upstream kept it as before it had one.
 <!-- TODO: remove this bullet and the migration code it describes a couple of weeks after every cache has moved to Zarr stores. -->

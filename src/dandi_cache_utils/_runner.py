@@ -378,8 +378,10 @@ def run_incremental_update(
         file_path = write_records()
         if on_write is not None:
             on_write()
-        if dataset.compact_output_if_superseded(output):
-            logger.info("Compacted %s: most of the entries it held were superseded by later ones.", file_path)
+        # Every output written, side outputs included, and not only this one, or a side output that
+        # `on_write` replaces an entry of for every item checked would grow without bound.
+        for store in dataset.compact_written_outputs_if_superseded():
+            logger.info("Compacted %s: most of the entries it held were superseded by later ones.", store)
         logger.info(
             "Wrote %d records to %s (%d new, %d failed) in %.1f min (peak memory %.0f MiB).",
             len(records) if in_memory else len(selection_basis) + len(set(records) - set(selection_basis)),
@@ -558,6 +560,10 @@ def run_full_rebuild(
     records = list(build())
 
     file_path = dataset.write_output_records(records, output)
+    # A record that changed is appended, as in an incremental update, so the store keeps the line it
+    # replaced until enough of them are superseded to be worth rewriting it for.
+    for store in dataset.compact_written_outputs_if_superseded():
+        logger.info("Compacted %s: most of the entries it held were superseded by later ones.", store)
     result = BatchResult(
         considered=len(records),
         reached=len(records),

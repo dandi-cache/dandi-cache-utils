@@ -543,6 +543,45 @@ def test_side_outputs_keep_up_with_a_killed_run(dataset):
 
 
 @pytest.mark.ai_generated
+def test_a_refresh_compacts_every_output_it_writes_and_not_only_the_first(dataset):
+    """A side output replaces an entry for every item re-checked, as the cache itself does.
+
+    Only the first declared output used to be compacted, so `valid-nwb`'s `checked_at` held 15,398
+    lines for 4,813 keys and grew every day.
+    """
+    items = [f"id-{index:04d}" for index in range(1000)]
+    dataset.write_output_lookup({item: "old" for item in items})
+    checked_at = {item: "2026-01-01" for item in items}
+    dataset.write_output_lookup(checked_at, "my_cache_checked_at.jsonl")
+
+    def process(item):
+        checked_at[item] = "2026-12-15"
+        return "new"
+
+    dandi_cache.run_incremental_update(
+        dataset,
+        batch=items,
+        process=process,
+        on_write=lambda: dataset.write_output_lookup(checked_at, "my_cache_checked_at.jsonl"),
+    )
+
+    for name in dataset.config.outputs:
+        assert _zarr.count_lines(dataset.output_store_path(name)) == (1000, 1000), name
+    assert dataset.read_output_lookup() == {item: "new" for item in items}
+    assert dataset.read_output_lookup("my_cache_checked_at.jsonl") == {item: "2026-12-15" for item in items}
+
+
+@pytest.mark.ai_generated
+def test_an_output_not_written_this_run_is_left_alone(dataset):
+    stale = dataset.output_store_path("my_cache_checked_at.jsonl")
+    _zarr.append_lines(stale, [json.dumps({"a": index}) for index in range(1001)], chunk_bytes=1024)
+
+    dandi_cache.run_incremental_update(dataset, candidates=["a"], process=lambda item: True)
+
+    assert _zarr.count_lines(stale) == (1001, 1)
+
+
+@pytest.mark.ai_generated
 def test_testing_mode_never_touches_the_real_cache(tmp_path):
     cache_config = dandi_cache.parse_config({"cache": {"name": "my-cache"}, "inputs": []}, directory=tmp_path)
     real = CacheDataset(config=cache_config, base_directory=tmp_path)
@@ -581,6 +620,23 @@ def test_a_full_rebuild_writes_a_record_list(tmp_path):
     assert records == [{"a": 1}, {"b": 2}]
     assert result.processed == 2
     assert _stored_records(dataset) == [{"a": 1}, {"b": 2}]
+
+
+@pytest.mark.ai_generated
+def test_a_full_rebuild_compacts_its_store_once_enough_of_it_is_superseded(tmp_path):
+    """A changed record is appended, so the store keeps history, but only until it is worth compacting."""
+    cache_config = dandi_cache.parse_config({"cache": {"name": "my-cache"}}, directory=tmp_path)
+    dataset = CacheDataset(config=cache_config, base_directory=tmp_path)
+    store = dataset.output_store_path()
+    keys = [f"id-{index:04d}" for index in range(1000)]
+
+    dandi_cache.run_full_rebuild(dataset, build=lambda: [{key: 1} for key in keys])
+    dandi_cache.run_full_rebuild(dataset, build=lambda: [{key: 2 if key == keys[0] else 1} for key in keys])
+    assert _zarr.count_lines(store) == (1001, 1000)
+
+    dandi_cache.run_full_rebuild(dataset, build=lambda: [{key: 3} for key in keys])
+    assert _zarr.count_lines(store) == (1000, 1000)
+    assert _stored_records(dataset) == [{key: 3} for key in keys]
 
 
 @pytest.mark.ai_generated
