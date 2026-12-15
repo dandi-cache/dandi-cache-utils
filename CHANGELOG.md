@@ -136,6 +136,9 @@
 
 ### 🐛 Bug Fix
 
+- Every output a run writes is now compacted once enough of it is superseded, not only the first declared one, and a `run_full_rebuild` store is too.
+  A side output written in `on_write`, such as a `checked_at` stamp, gains a line for every item re-checked, and was never compacted: `valid-nwb`'s held 15,398 lines for 4,813 keys and grew by about 82 KB a day.
+  `CacheDataset.compact_written_outputs_if_superseded` compacts every output written through the dataset, and both runners end with it ([#55](https://github.com/dandi-cache/dandi-cache-utils/pull/55)).
 - A `records` input kept as a Zarr store is now read as `dist` publishes it: the last line for each key, in order, and not every line the store holds. A store only grows by appending, so a line a later one replaced stays in it, and a `records` read passed both on.
   `content-id-to-nwb-file` reads `content-id-to-usage-dandiset-path` as `records`, and wrote 4,806 records for 4,805 content IDs: `ca563ad5-7f29-4c90-8df5-a23a5446ea13` under its path before a rename and under the one after. `dist` hid the duplicate, but a path renamed from `.nwb` to anything else would have left the old line the only one for its key, published as an NWB file. A streamed `records` input is read the same way ([#54](https://github.com/dandi-cache/dandi-cache-utils/pull/54)).
 - A cache whose batch abandons an item at the time limit now exits once the batch is written, rather than hanging until the job is killed. Finalizing the interpreter needed `h5py`'s global lock, which the abandoned read held, so `valid-nwb-file-to-chunk-stats` and `valid-nwb-file-to-number-of-datasets` wrote their records, never exited, and published nothing. In a cache's entry point (`open_dataset`), the process now ends without finalizing if an abandoned item is still running. ([#51](https://github.com/dandi-cache/dandi-cache-utils/pull/51))

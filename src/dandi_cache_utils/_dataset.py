@@ -36,6 +36,9 @@ class CacheDataset:
     testing: bool = False
     #: Which declared operation this run is, which is what `limit` is resolved against.
     operation: str = DEFAULT_OPERATION
+    #: The declared outputs written through this dataset so far, which `compact_written_outputs_if_superseded`
+    #: compacts: a cache's side outputs as well as the one `run_incremental_update` writes itself.
+    _written_outputs: set[str] = dataclasses.field(default_factory=set, init=False, repr=False, compare=False)
 
     @classmethod
     def open(
@@ -190,6 +193,12 @@ class CacheDataset:
             raise KeyError(f"{file_name!r} is not a declared output of {self.config.name} (declared: {declared}).")
         return self.derivatives_directory / f"{self.log_prefix}{file_name}"
 
+    def _output_file_path_to_write(self, name: str | None = None, /) -> pathlib.Path:
+        """`output_file_path`, noting that the output is being written, so it is compacted with the rest."""
+        file_path = self.output_file_path(name)
+        self._written_outputs.add(self.config.cache_file_name if name is None else name)
+        return file_path
+
     def output_store_path(self, name: str | None = None, /) -> pathlib.Path:
         """The Zarr store one of this cache's declared outputs is kept in."""
         return _zarr.store_path(self.output_file_path(name))
@@ -239,7 +248,7 @@ class CacheDataset:
         cache too large for memory still be updated. An output not yet in its store is moved into
         it first, which is its migration. Returns the output's store.
         """
-        file_path = self.output_file_path(name)
+        file_path = self._output_file_path_to_write(name)
         store = _zarr.store_path(file_path)
         self._migrate_to_store(file_path)
         _zarr.append_lines(
@@ -255,7 +264,7 @@ class CacheDataset:
         An entry the mapping no longer has cannot be expressed by appending, so then the output is
         written afresh, sorted by key; otherwise nothing already in it is touched.
         """
-        file_path = self.output_file_path(name)
+        file_path = self._output_file_path_to_write(name)
         store = _zarr.store_path(file_path)
         existing = self.read_output_lookup(name)
         if any(key not in records for key in existing):
@@ -281,7 +290,7 @@ class CacheDataset:
         if len(keys) == len(records) and len(set(keys)) == len(keys):
             return self.write_output_lookup({key: record[key] for key, record in zip(keys, records)}, name)
 
-        file_path = self.output_file_path(name)
+        file_path = self._output_file_path_to_write(name)
         store = _zarr.store_path(file_path)
         lines = [json.dumps(record) for record in records]
         existing = [json.dumps(json.loads(line)) for line in _zarr.iter_lines(store)] if _zarr.exists(store) else None
@@ -294,7 +303,7 @@ class CacheDataset:
 
     def write_output_ids(self, identifiers: typing.Iterable, name: str | None = None, /) -> pathlib.Path:
         """Record a set of bare scalars, one per line, appending the ones the output does not have yet."""
-        file_path = self.output_file_path(name)
+        file_path = self._output_file_path_to_write(name)
         store = _zarr.store_path(file_path)
         identifiers = set(identifiers)
         existing = self.read_output_ids(name)
@@ -331,7 +340,7 @@ class CacheDataset:
 
         Compacting rewrites most of the store's chunks, which shows in the branch's history as a large
         change, so it is left until the superseded lines are enough to be worth it. A cache calls this
-        after its last write; `run_incremental_update` does.
+        after its last write; `compact_written_outputs_if_superseded` does this for every output written.
         """
         store = self.output_store_path(name)
         if not _zarr.exists(store):
@@ -342,6 +351,24 @@ class CacheDataset:
             return False
         _zarr.compact(store)
         return True
+
+    def compact_written_outputs_if_superseded(
+        self, *, fraction: float = 0.2, minimum: int = 1000
+    ) -> list[pathlib.Path]:
+        """Compact, as `compact_output_if_superseded` does, every output written through this dataset.
+
+        A cache with side outputs, such as a `checked_at` stamp or the messages explaining a rejection,
+        replaces their entries as often as its main output's, so each needs compacting just the same,
+        or it grows by every re-check for good. `run_incremental_update` and `run_full_rebuild` call
+        this after their last write, which covers what a cache writes in `on_write`; a cache that
+        writes an output after they return calls it itself. Returns the stores it compacted.
+        """
+        return [
+            self.output_store_path(name)
+            for name in self.config.outputs
+            if name in self._written_outputs
+            and self.compact_output_if_superseded(name, fraction=fraction, minimum=minimum)
+        ]
 
     def _existing_source(self, file_path: pathlib.Path, /) -> pathlib.Path | list[pathlib.Path] | None:
         """Where the output is kept now: its store, or else the files it was kept as before it had one."""
