@@ -70,7 +70,7 @@ RUNNER_VENV="${RUNNER_TEMP:-/tmp}/pipeline-venv"
 # Transient-failure handling.
 #
 # Several steps occasionally fail for reasons that have nothing to do with the operation itself:
-# GitHub's git backend rejecting a push with "fatal error in commit_refs" or "cannot lock ref
+# GitHub's git backend timing out a clone or fetch, rejecting a push with "fatal error in commit_refs" or "cannot lock ref
 # 'refs/heads/<branch>': is at <X> but expected <Y>", or ghcr.io answering a manifest request with
 # a transient "denied" right after a successful login. Retry a few times before giving up, so a
 # one-off hiccup does not fail a run that may have taken hours.
@@ -218,9 +218,17 @@ rm -rf "${DS}" "${DISTDIR}"
 # ---------------------------------------------------------------------------------------------
 # Reuse the persistent `derivatives` dataset branch, or bootstrap a new one.
 # ---------------------------------------------------------------------------------------------
-if git ls-remote --heads "${REPO_URL}" derivatives | grep -q refs/heads/derivatives; then
-  echo "Reusing the existing 'derivatives' dataset branch."
+# A failed listing must fail the run rather than read as "no branch": bootstrapping a fresh dataset
+# over an existing `derivatives` branch would discard its history. The label never names REPO_URL,
+# which carries the token.
+clone_derivatives() {
+  rm -rf "${DS}"
   git clone --branch derivatives --single-branch "${REPO_URL}" "${DS}"
+}
+derivatives_heads=$(retry_with_backoff "git ls-remote derivatives" git ls-remote --heads "${REPO_URL}" derivatives)
+if printf '%s\n' "${derivatives_heads}" | grep -q refs/heads/derivatives; then
+  echo "Reusing the existing 'derivatives' dataset branch."
+  retry_with_backoff "git clone derivatives" clone_derivatives
 else
   echo "Bootstrapping a new 'derivatives' DataLad dataset."
   datalad create --no-annex "${DS}"
@@ -294,11 +302,13 @@ if [ "${#INPUT_PATHS[@]}" -gt 0 ]; then
 
     if ! git config -f .gitmodules --get "submodule.${input_path}.url" > /dev/null 2>&1; then
       echo "Registering new input subdataset ${input_path}."
-      datalad clone -d . "${input_url}" "${input_path}"
+      retry_with_backoff "datalad clone ${input_url}" datalad clone -d . "${input_url}" "${input_path}"
     fi
 
     git submodule set-branch --branch "${input_branch}" -- "${input_path}"
-    git submodule update --init --remote "${input_path}"
+    # GitHub occasionally leaves a fetch hanging until curl's five-minute connect timeout. The
+    # update is idempotent, so a second attempt picks up where the first left off.
+    retry_with_backoff "git submodule update ${input_path}" git submodule update --init --remote "${input_path}"
   done
 
   # The streamed pins are staged by plain git, since there is no installed subdataset for DataLad to
