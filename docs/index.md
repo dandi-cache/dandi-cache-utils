@@ -15,6 +15,7 @@ It is vendored through GHCR container images: each cache's runtime image is buil
 - **Moving an existing cache onto this?** [Migrating an existing cache](migration/index.md), one repository at a time.
 - **Wondering why this exists?** [What was duplicated](duplication/index.md) is the analysis of the six repositories that prompted it.
 - **Writing an operation?** [A worked example](examples/index.md) is a real cache converted end to end, and the [API reference](api/index.rst) has the rest.
+- **Recording what an operation reads?** [An operation as a STAMPED capsule](capsules/index.md) runs the worked example over a batch of blobs minted as a source.
 
 ```{toctree}
 :maxdepth: 2
@@ -24,6 +25,7 @@ overview/index
 duplication/index
 usage/index
 examples/index
+capsules/index
 migration/index
 development/index
 api/index

@@ -52,5 +52,6 @@ def main():
 | Moving an existing cache onto this | [Migrating an existing cache](https://dandi-cache-utils.readthedocs.io/en/latest/migration/) |
 | What goes in `cache.toml` and `update.py` | [Usage](https://dandi-cache-utils.readthedocs.io/en/latest/usage/) |
 | A real cache, rewritten | [A worked example](https://dandi-cache-utils.readthedocs.io/en/latest/examples/) |
+| Recording what an operation reads from the archive | [An operation as a STAMPED capsule](https://dandi-cache-utils.readthedocs.io/en/latest/capsules/) |
 | Why this exists | [What was duplicated](https://dandi-cache-utils.readthedocs.io/en/latest/duplication/) |
 | Working on the library itself | [Development](https://dandi-cache-utils.readthedocs.io/en/latest/development/) |
