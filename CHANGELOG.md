@@ -136,6 +136,7 @@
 
 ### 🐛 Bug Fix
 
+- A streamed input that GitHub does not serve now fails with an error that says so and names the file, rather than with a bare `HTTP Error 503: Backend.max_conn reached`. `dandi-cache-action` reads that error to say in the failure email that the outage is GitHub's ([#58](https://github.com/dandi-cache/dandi-cache-utils/pull/58)).
 - The update pipeline now retries cloning the `derivatives` branch and fetching each input subdataset, so a GitHub fetch that hangs until curl's five-minute timeout no longer fails the run. A failed listing of the `derivatives` branch now fails the run instead of bootstrapping a new dataset over it ([#56](https://github.com/dandi-cache/dandi-cache-utils/pull/56)).
 - A `records` input kept as a Zarr store is now read as `dist` publishes it: the last line for each key, in order, and not every line the store holds. A store only grows by appending, so a line a later one replaced stays in it, and a `records` read passed both on.
   `content-id-to-nwb-file` reads `content-id-to-usage-dandiset-path` as `records`, and wrote 4,806 records for 4,805 content IDs: `ca563ad5-7f29-4c90-8df5-a23a5446ea13` under its path before a rename and under the one after. `dist` hid the duplicate, but a path renamed from `.nwb` to anything else would have left the old line the only one for its key, published as an NWB file. A streamed `records` input is read the same way ([#54](https://github.com/dandi-cache/dandi-cache-utils/pull/54)).
