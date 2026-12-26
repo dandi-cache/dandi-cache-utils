@@ -24,6 +24,7 @@ import urllib.error
 import urllib.request
 
 from . import _zarr
+from ._logs import logger
 
 #: Where GitHub serves one file of a repository at one commit.
 RAW_URL_TEMPLATE = "https://raw.githubusercontent.com/{owner}/{repository}/{commit}/{path}"
@@ -32,8 +33,9 @@ RAW_URL_TEMPLATE = "https://raw.githubusercontent.com/{owner}/{repository}/{comm
 GITHUB_URL = re.compile(r"^https://github\.com/(?P<owner>[^/]+)/(?P<repository>[^/]+?)(?:\.git)?/?$")
 
 #: Seconds to wait before each retry of a request that failed. A connection the far end drops is
-#: ordinary over a few hundred requests, and it is never a reason to fail the run.
-RETRY_DELAYS = (2, 4, 8, 16)
+#: ordinary over a few hundred requests, and it is never a reason to fail the run. The delays add up
+#: to about ten minutes because GitHub's raw file service can answer 503 for longer than a minute.
+RETRY_DELAYS = (2, 4, 8, 16, 32, 60, 120, 180, 180)
 
 #: How many chunks are fetched ahead of the one being read: enough to keep the connection busy,
 #: few enough that memory stays at a handful of chunks.
@@ -99,9 +101,12 @@ class RemoteStore:
                 # Throttling and server errors pass; anything else is a request that cannot succeed.
                 if delay is None or (error.code < 500 and error.code != 429):
                     raise
-            except (urllib.error.URLError, ConnectionError, TimeoutError, OSError):
+                failure = error
+            except (urllib.error.URLError, ConnectionError, TimeoutError, OSError) as error:
                 if delay is None:
                     raise
+                failure = error
+            logger.warning("Fetching %s failed (%s); retrying in %d s.", url, failure, delay)
             time.sleep(delay)
         raise AssertionError("unreachable")  # pragma: no cover
 

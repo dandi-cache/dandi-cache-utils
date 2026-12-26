@@ -11,6 +11,7 @@ import json
 import pathlib
 import subprocess
 import threading
+import urllib.error
 
 import pytest
 
@@ -21,7 +22,7 @@ COMMIT = "0123456789abcdef0123456789abcdef01234567"
 
 
 class _Handler(http.server.SimpleHTTPRequestHandler):
-    drops: list = []  # Paths to answer with a 503 the first time each is asked for.
+    drops: list = []  # Paths to answer with a 503, once for each time the path is listed.
     requested: list = []
 
     def log_message(self, *arguments):
@@ -64,7 +65,7 @@ def server(tmp_path, monkeypatch):
         "RAW_URL_TEMPLATE",
         f"http://127.0.0.1:{httpd.server_port}/{{owner}}/{{repository}}/{{commit}}/{{path}}",
     )
-    monkeypatch.setattr(_remote, "RETRY_DELAYS", (0, 0, 0, 0))
+    monkeypatch.setattr(_remote, "RETRY_DELAYS", (0,) * len(_remote.RETRY_DELAYS))
     yield root
     httpd.shutdown()
 
@@ -121,11 +122,22 @@ def test_the_latest_line_of_each_key_wins_in_one_pass(server):
 
 
 @pytest.mark.ai_generated
-def test_a_dropped_request_is_retried(server):
+@pytest.mark.parametrize("failures", [1, 9])
+def test_a_request_that_keeps_failing_is_retried(server, caplog, failures):
     publish(server, lines_of(30))
-    _Handler.drops = [f"/dandi-cache/up-stream/{COMMIT}/derivatives/up_stream.zarr/stream/c/0"]
+    _Handler.drops = [f"/dandi-cache/up-stream/{COMMIT}/derivatives/up_stream.zarr/stream/c/0"] * failures
 
     assert len(list(remote().iter_raw_lines())) == 30
+    assert caplog.text.count("retrying in") == failures
+
+
+@pytest.mark.ai_generated
+def test_a_request_that_never_succeeds_fails_the_read(server):
+    publish(server, lines_of(30))
+    _Handler.drops = [f"/dandi-cache/up-stream/{COMMIT}/derivatives/up_stream.zarr/stream/c/0"] * 10
+
+    with pytest.raises(urllib.error.HTTPError, match="503"):
+        list(remote().iter_raw_lines())
 
 
 @pytest.mark.ai_generated
