@@ -21,7 +21,7 @@ COMMIT = "0123456789abcdef0123456789abcdef01234567"
 
 
 class _Handler(http.server.SimpleHTTPRequestHandler):
-    drops: list = []  # Paths to answer with a 503 the first time each is asked for.
+    drops: list = []  # Paths to answer with a 503, once for each time the path is listed.
     requested: list = []
 
     def log_message(self, *arguments):
@@ -121,11 +121,23 @@ def test_the_latest_line_of_each_key_wins_in_one_pass(server):
 
 
 @pytest.mark.ai_generated
-def test_a_dropped_request_is_retried(server):
+@pytest.mark.parametrize("failures", [1, 4])
+def test_a_request_that_keeps_failing_is_retried(server, failures):
     publish(server, lines_of(30))
-    _Handler.drops = [f"/dandi-cache/up-stream/{COMMIT}/derivatives/up_stream.zarr/stream/c/0"]
+    _Handler.drops = [f"/dandi-cache/up-stream/{COMMIT}/derivatives/up_stream.zarr/stream/c/0"] * failures
 
     assert len(list(remote().iter_raw_lines())) == 30
+
+
+@pytest.mark.ai_generated
+def test_a_request_that_never_succeeds_says_github_did_not_serve_it(server):
+    publish(server, lines_of(30))
+    _Handler.drops = [f"/dandi-cache/up-stream/{COMMIT}/derivatives/up_stream.zarr/stream/c/0"] * 5
+
+    with pytest.raises(
+        ConnectionError, match=r"GitHub's raw file service did not serve http.*/c/0 in 5 attempts .*503"
+    ):
+        list(remote().iter_raw_lines())
 
 
 @pytest.mark.ai_generated

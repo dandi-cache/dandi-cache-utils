@@ -33,6 +33,8 @@ GITHUB_URL = re.compile(r"^https://github\.com/(?P<owner>[^/]+)/(?P<repository>[
 
 #: Seconds to wait before each retry of a request that failed. A connection the far end drops is
 #: ordinary over a few hundred requests, and it is never a reason to fail the run.
+#: An outage at GitHub can outlast any wait worth paying for, so the retries stay short and the error
+#: that ends them says whose failure it was.
 RETRY_DELAYS = (2, 4, 8, 16)
 
 #: How many chunks are fetched ahead of the one being read: enough to keep the connection busy,
@@ -97,11 +99,16 @@ class RemoteStore:
                         return None
                     raise FileNotFoundError(f"{url} does not exist.") from error
                 # Throttling and server errors pass; anything else is a request that cannot succeed.
-                if delay is None or (error.code < 500 and error.code != 429):
+                if error.code < 500 and error.code != 429:
                     raise
-            except (urllib.error.URLError, ConnectionError, TimeoutError, OSError):
-                if delay is None:
-                    raise
+                failure = error
+            except (urllib.error.URLError, ConnectionError, TimeoutError, OSError) as error:
+                failure = error
+            if delay is None:
+                raise ConnectionError(
+                    f"GitHub's raw file service did not serve {url} in {len(RETRY_DELAYS) + 1} attempts over "
+                    f"{sum(RETRY_DELAYS)} seconds ({failure})."
+                ) from failure
             time.sleep(delay)
         raise AssertionError("unreachable")  # pragma: no cover
 
