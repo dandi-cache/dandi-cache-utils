@@ -1,0 +1,22 @@
+# This cache's operation as a capsule of generic-stamped-capsule: the batch of blobs it reads is a
+# source, minted from blobs.urls.jsonl in a recorded run of its own, and the operation reads it as
+# plain files in a second run, which records the source as its input. See docs/capsules/index.md.
+#
+#   generic-stamped-capsule execute docs/examples/valid-nwb-file-to-number-of-groups/capsule.toml --capsule /tmp/batch
+
+[capsule]
+name = "valid-nwb-file-to-number-of-groups"
+description = "The number of groups in each NWB file of a batch of valid ones"
+
+[[sources]]
+name = "blobs"
+# Written by dandi_cache.write_blob_manifest for the batch run_incremental_update selects.
+manifest = "blobs.urls.jsonl"
+
+[container]
+name = "valid-nwb-file-to-number-of-groups"
+image = "docker://ghcr.io/dandi-cache/valid-nwb-file-to-number-of-groups:latest"
+
+[run]
+code = ["code/count_groups.py"]
+command = ["python", "code/count_groups.py", "sourcedata/blobs", "derivatives/valid_nwb_file_to_number_of_groups.jsonl"]

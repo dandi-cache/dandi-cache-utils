@@ -28,6 +28,7 @@ testing mode, the shell orchestration, the container, and the CI workflows -- co
 
 from . import api, nwb, pipeline, s3
 from ._arguments import build_parser, open_dataset, parse_arguments
+from ._capsule import blob_records, write_blob_manifest
 from ._cli import dandi_cache_cli
 from ._config import (
     CONFIG_FILE_NAME,
@@ -86,6 +87,7 @@ __all__ = [
     "__version__",
     "api",
     "as_shell",
+    "blob_records",
     "dataset_description",
     "build_parser",
     "configure_logging",
@@ -111,6 +113,7 @@ __all__ = [
     "select_new",
     "select_stale",
     "write_ids",
+    "write_blob_manifest",
     "write_lookup",
     "write_records",
 ]

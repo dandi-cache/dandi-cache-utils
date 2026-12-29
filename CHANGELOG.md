@@ -133,6 +133,9 @@
   Each release also publishes the version as its own tag, so a cache can pin its orchestration to an exact release.
 - Added the `dandi-cache` command (`compress`, `config show`, `config shell`, `dataset-description`), built on `rich-click`, the distribution's one required dependency.
   The optional extras stay out of the import graph: `api`, `nwb` and `s3` import theirs inside the functions that use them, so a cache on the `:latest` image never pays for the NWB stack.
+- `blob_records` and `write_blob_manifest` describe a batch of blobs as the source of a [generic-stamped-capsule](https://github.com/CodyCBakerPhD/generic-stamped-capsule) capsule: one URL record per content ID, with its size and SHA-256 where known.
+  The framework mints the batch in a recorded run, and the operation reads the blobs as plain files in a second one, whose record names them as its input.
+  [An operation as a STAMPED capsule](https://dandi-cache-utils.readthedocs.io/en/latest/capsules/) runs the worked example this way ([#57](https://github.com/dandi-cache/dandi-cache-utils/pull/57)).
 
 ### 🐛 Bug Fix
 
